@@ -3,7 +3,10 @@
 require 'net/http'
 require 'json'
 require 'date'
-require 'colored'
+begin
+  require 'colored'
+rescue LoadError
+end
 
 def env_has_key(key)
   ENV[key].nil? || ENV[key].empty? ? abort("Missing #{key}.".red) : ENV[key]
@@ -15,18 +18,7 @@ end
 
 $SUCCESS_CODE = 200
 MINUTES_IN_A_DAY = 1440
-$file = env_has_key('AC_TESTINIUM_APP_PATH')
-$file_name = File.basename($file).to_s
-$extension = File.extname($file_name)
-$username = env_has_key('AC_TESTINIUM_USERNAME')
-$password = env_has_key('AC_TESTINIUM_PASSWORD')
-$project_id = env_has_key('AC_TESTINIUM_PROJECT_ID')
-$company_id = get_env_variable('AC_TESTINIUM_COMPANY_ID')
-$env_file_path = env_has_key('AC_ENV_FILE_PATH')
-$each_api_max_retry_count = env_has_key('AC_TESTINIUM_MAX_API_RETRY_COUNT').to_i
-$end_time = DateTime.now + Rational(env_has_key('AC_TESTINIUM_TIMEOUT').to_i, MINUTES_IN_A_DAY)
 $cloud_base_url = "https://testinium.io/"
-$ent_base_url = get_env_variable('AC_TESTINIUM_ENTERPRISE_BASE_URL')
 
 def get_base_url
   URI.join($ent_base_url || $cloud_base_url, "Testinium.RestApi/api").to_s
@@ -188,11 +180,12 @@ def fetch_app_id(access_token)
 
   project_data = find_project(access_token)
   mobile_apps = project_data[:mobile_apps]
+  raise "Project #{$project_id} response is missing 'mobile_apps': #{project_data}" if mobile_apps.nil?
 
-  filtered_apps = mobile_apps.select { |app| app[:operating_system].casecmp?(operating_system.upcase) }
+  filtered_apps = mobile_apps.select { |app| app[:operating_system].to_s.casecmp?(operating_system.upcase) }
   latest_app = filtered_apps.max_by { |app| app[:created_at] }
 
-  latest_app || (puts "No mobile apps found for OS: #{os}".red; nil)
+  raise "No mobile apps found for OS: #{operating_system} in project #{$project_id}" if latest_app.nil?
   app_id = latest_app[:id]
   puts "Found latest #{latest_app[:operating_system]} app: ID=#{app_id}, Name=#{latest_app[:mobile_app_name]}".green
 
@@ -202,7 +195,20 @@ def fetch_app_id(access_token)
   }
 end
 
-access_token = login()
-project = find_project(access_token)
-file_response = upload(access_token)
-$ent_base_url ? fetch_app_id(access_token) : update_project(project, file_response, access_token)
+if __FILE__ == $PROGRAM_NAME
+  $file = env_has_key('AC_TESTINIUM_APP_PATH')
+  $file_name = File.basename($file).to_s
+  $extension = File.extname($file_name)
+  $username = env_has_key('AC_TESTINIUM_USERNAME')
+  $password = env_has_key('AC_TESTINIUM_PASSWORD')
+  $project_id = env_has_key('AC_TESTINIUM_PROJECT_ID')
+  $company_id = get_env_variable('AC_TESTINIUM_COMPANY_ID')
+  $env_file_path = env_has_key('AC_ENV_FILE_PATH')
+  $each_api_max_retry_count = env_has_key('AC_TESTINIUM_MAX_API_RETRY_COUNT').to_i
+  $end_time = DateTime.now + Rational(env_has_key('AC_TESTINIUM_TIMEOUT').to_i, MINUTES_IN_A_DAY)
+  $ent_base_url = get_env_variable('AC_TESTINIUM_ENTERPRISE_BASE_URL')
+  access_token = login()
+  project = find_project(access_token)
+  file_response = upload(access_token)
+  $ent_base_url ? fetch_app_id(access_token) : update_project(project, file_response, access_token)
+end
